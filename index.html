@@ -1,0 +1,177 @@
+<title>Блокопад</title>
+<meta charset="utf-8">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a small pocket arcade toy
+   IDEA a handheld game console: dark housing, glowing screen, chunky buttons
+   PICTURE the board itself, mid-game, filling the screen height
+   COLOUR night violet housing, deep screen, candy pieces, yellow accent
+   TYPE Rubik 800 + Rubik 500
+   LAYOUT laptop: board centre, side panel right; phone: stats strip, board, button row */
+:root{color-scheme:dark;--bg:#1b1030;--case:#2a1a4a;--screen:#0d0820;--ink:#f4efff;--dim:#a99bd0;--acc:#ffd23f;--grid:#1d1438}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 Rubik,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.wrap{height:100%;display:flex;flex-direction:column;align-items:center;gap:12px;padding-block:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-bottom,0px));padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.console{flex:1;min-height:0;display:flex;gap:16px;background:var(--case);border-radius:22px;padding:14px;box-shadow:inset 0 2px 0 #ffffff18,inset 0 -4px 0 #00000040}
+.screen{position:relative;height:100%;background:var(--screen);border-radius:10px;border:3px solid #120a26;overflow:hidden}
+canvas{display:block;height:100%}
+.side{display:flex;flex-direction:column;gap:12px;width:120px}
+h1{font-weight:800;font-size:26px;line-height:1.05;letter-spacing:-.02em;margin:0;color:var(--acc)}
+.stat{background:var(--screen);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font-weight:800;font-size:24px;font-variant-numeric:tabular-nums}
+.stat span{font-size:13px;color:var(--dim)}
+#next{width:100%;height:auto;aspect-ratio:1}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#0d0820cc;text-align:center;padding:16px}
+.overlay p{margin:0;font-size:22px;font-weight:800}
+.overlay small{color:var(--dim);font-size:14px}
+button{font:inherit;font-weight:800;border:0;border-radius:14px;cursor:pointer;color:#1b1030;background:var(--acc);min-height:48px;padding:0 20px;box-shadow:0 4px 0 #b8901a}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #b8901a}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.pad{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;width:min(100%,460px)}
+.pad button{background:#3b2766;color:var(--ink);box-shadow:0 4px 0 #120a26;font-size:22px;min-height:56px;padding:0}
+.pad button:active{box-shadow:0 1px 0 #120a26}
+.pad .drop{background:var(--acc);color:#1b1030;box-shadow:0 4px 0 #b8901a}
+.keys{font-size:13px;color:var(--dim);line-height:1.5}
+@media(max-width:600px){
+.console{flex-direction:column-reverse;gap:10px;padding:10px;width:100%;align-items:center}
+.side{flex-direction:row;width:100%;align-items:stretch;gap:8px}
+.side h1,.keys{display:none}
+.stat{flex:1;padding:6px 8px}.stat b{font-size:19px}
+#nextBox{flex:0 0 64px;padding:4px}#nextBox span{display:none}
+.screen{flex:1;height:auto;min-height:0}
+}
+@media(min-width:601px){.pad{display:none}}
+</style>
+
+<div class="wrap">
+  <div class="console">
+    <div class="screen" id="scr">
+      <canvas id="c"></canvas>
+      <div class="overlay" id="ov">
+        <p id="ovT">Блокопад</p>
+        <small id="ovS">Собирай полные ряды — они исчезают</small>
+        <button id="go">Играть</button>
+      </div>
+    </div>
+    <div class="side">
+      <h1>Блоко&shy;пад</h1>
+      <div class="stat"><span>Очки</span><b id="sc">0</b></div>
+      <div class="stat"><span>Ряды</span><b id="ln">0</b></div>
+      <div class="stat"><span>Уровень</span><b id="lv">1</b></div>
+      <div class="stat" id="nextBox"><span>Далее</span><canvas id="next" width="80" height="80"></canvas></div>
+      <div class="keys">← → двигать<br>↑ повернуть<br>↓ вниз<br>Пробел — бросить<br>P — пауза</div>
+    </div>
+  </div>
+  <div class="pad">
+    <button data-a="L" aria-label="Влево">◀</button>
+    <button data-a="R" aria-label="Вправо">▶</button>
+    <button data-a="U" aria-label="Повернуть">⟳</button>
+    <button data-a="D" aria-label="Вниз">▼</button>
+    <button data-a="X" class="drop" aria-label="Бросить">⤓</button>
+  </div>
+</div>
+
+<script>
+{
+const W=10,H=20;
+const COLORS=['#ff5d8f','#4dd6ff','#ffd23f','#7cf07a','#b28dff','#ff9f43','#3ddbb0'];
+const SHAPES=[
+  [[1,1,1,1]],
+  [[1,1],[1,1]],
+  [[0,1,0],[1,1,1]],
+  [[1,0,0],[1,1,1]],
+  [[0,0,1],[1,1,1]],
+  [[0,1,1],[1,1,0]],
+  [[1,1,0],[0,1,1]]
+];
+const c=document.getElementById('c'),x=c.getContext('2d');
+const nc=document.getElementById('next'),nx=nc.getContext('2d');
+const scr=document.getElementById('scr'),ov=document.getElementById('ov');
+const $=id=>document.getElementById(id);
+let S=24,board,piece,nextP,score,lines,level,over=true,paused=false,acc=0,last=0;
+
+const rnd=()=>{const i=Math.floor(Math.random()*SHAPES.length);return{m:SHAPES[i].map(r=>r.map(v=>v?i+1:0)),x:0,y:0}};
+const spawn=()=>{piece=nextP||rnd();nextP=rnd();piece.x=Math.floor((W-piece.m[0].length)/2);piece.y=0;if(hit(piece.m,piece.x,piece.y))end();drawNext()};
+const hit=(m,px,py)=>m.some((r,y)=>r.some((v,xx)=>v&&(px+xx<0||px+xx>=W||py+y>=H||(py+y>=0&&board[py+y][px+xx]))));
+const rot=m=>m[0].map((_,i)=>m.map(r=>r[i]).reverse());
+const speed=()=>Math.max(80,800-(level-1)*70);
+
+function reset(){board=Array.from({length:H},()=>Array(W).fill(0));score=0;lines=0;level=1;nextP=null;over=false;paused=false;spawn();hud()}
+function hud(){$('sc').textContent=score;$('ln').textContent=lines;$('lv').textContent=level}
+function lock(){
+  piece.m.forEach((r,y)=>r.forEach((v,xx)=>{if(v&&piece.y+y>=0)board[piece.y+y][piece.x+xx]=v}));
+  let n=0;
+  for(let y=H-1;y>=0;y--){if(board[y].every(v=>v)){board.splice(y,1);board.unshift(Array(W).fill(0));n++;y++}}
+  if(n){score+=[0,100,300,500,800][n]*level;lines+=n;level=1+Math.floor(lines/10)}
+  hud();spawn();
+}
+function move(dx,dy){if(over||paused)return false;if(!hit(piece.m,piece.x+dx,piece.y+dy)){piece.x+=dx;piece.y+=dy;return true}if(dy)lock();return false}
+function turn(){if(over||paused)return;const m=rot(piece.m);for(const k of [0,-1,1,-2,2]){if(!hit(m,piece.x+k,piece.y)){piece.m=m;piece.x+=k;return}}}
+function drop(){if(over||paused)return;let d=0;while(!hit(piece.m,piece.x,piece.y+1)){piece.y++;d++}score+=d*2;lock()}
+function end(){over=true;show('Игра окончена','Очки: '+score,'Ещё раз')}
+function show(t,s,b){$('ovT').textContent=t;$('ovS').textContent=s;$('go').textContent=b;ov.hidden=false}
+function pause(){if(over)return;paused=!paused;paused?show('Пауза','Нажми, чтобы продолжить','Продолжить'):ov.hidden=true}
+
+function cell(g,px,py,s,col,a){
+  g.globalAlpha=a;g.fillStyle=col;g.fillRect(px+1,py+1,s-2,s-2);
+  g.fillStyle='#ffffff55';g.fillRect(px+1,py+1,s-2,Math.max(2,s*.18));
+  g.fillStyle='#00000035';g.fillRect(px+1,py+s-1-Math.max(2,s*.18),s-2,Math.max(2,s*.18));
+  g.fillStyle='#ffffff';g.globalAlpha=a*.7;g.fillRect(px+s*.22,py+s*.32,s*.14,s*.14);g.fillRect(px+s*.62,py+s*.32,s*.14,s*.14);
+  g.globalAlpha=1;
+}
+function draw(){
+  x.fillStyle='#0d0820';x.fillRect(0,0,c.width,c.height);
+  x.strokeStyle='#1d1438';x.lineWidth=1;
+  for(let i=1;i<W;i++){x.beginPath();x.moveTo(i*S+.5,0);x.lineTo(i*S+.5,H*S);x.stroke()}
+  for(let i=1;i<H;i++){x.beginPath();x.moveTo(0,i*S+.5);x.lineTo(W*S,i*S+.5);x.stroke()}
+  board.forEach((r,y)=>r.forEach((v,xx)=>{if(v)cell(x,xx*S,y*S,S,COLORS[v-1],1)}));
+  if(!piece)return;
+  let gy=piece.y;while(!hit(piece.m,piece.x,gy+1))gy++;
+  piece.m.forEach((r,y)=>r.forEach((v,xx)=>{if(v){x.globalAlpha=.25;x.strokeStyle=COLORS[v-1];x.lineWidth=2;x.strokeRect((piece.x+xx)*S+2,(gy+y)*S+2,S-4,S-4);x.globalAlpha=1}}));
+  piece.m.forEach((r,y)=>r.forEach((v,xx)=>{if(v&&piece.y+y>=0)cell(x,(piece.x+xx)*S,(piece.y+y)*S,S,COLORS[v-1],1)}));
+}
+function drawNext(){
+  nx.fillStyle='#0d0820';nx.fillRect(0,0,80,80);if(!nextP)return;
+  const m=nextP.m,s=16,ox=(80-m[0].length*s)/2,oy=(80-m.length*s)/2;
+  m.forEach((r,y)=>r.forEach((v,xx)=>{if(v)cell(nx,ox+xx*s,oy+y*s,s,COLORS[v-1],1)}));
+}
+function fit(){
+  const r=scr.getBoundingClientRect();
+  const byH=Math.floor((r.height-6)/H),byW=Math.floor((window.innerWidth-80)/W);
+  S=Math.max(12,Math.min(byH,byW,40));
+  c.width=W*S;c.height=H*S;c.style.height=H*S+'px';c.style.width=W*S+'px';
+  draw();
+}
+function loop(t){
+  const dt=t-last;last=t;
+  if(!over&&!paused){acc+=dt;if(acc>speed()){acc=0;move(0,1)}}
+  draw();requestAnimationFrame(loop);
+}
+
+const act={L:()=>move(-1,0),R:()=>move(1,0),U:turn,D:()=>{if(move(0,1))score+=1,hud()},X:drop};
+document.addEventListener('keydown',e=>{
+  const k={ArrowLeft:'L',ArrowRight:'R',ArrowUp:'U',ArrowDown:'D',' ':'X'}[e.key];
+  if(k){e.preventDefault();act[k]()}
+  if(e.key==='p'||e.key==='P'||e.key==='з'||e.key==='З')pause();
+  if(e.key==='Enter'&&!ov.hidden)$('go').click();
+});
+document.querySelectorAll('.pad button').forEach(b=>{
+  let t;const a=b.dataset.a;
+  const stop=()=>{clearTimeout(t);clearInterval(t)};
+  b.addEventListener('pointerdown',e=>{e.preventDefault();act[a]();if(a!=='U'&&a!=='X')t=setTimeout(()=>{t=setInterval(act[a],70)},220)});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,stop));
+});
+$('go').onclick=()=>{if(paused){pause();return}reset();ov.hidden=true;$('go').blur()};
+
+// demo board at rest so the screen looks alive before the first game
+board=Array.from({length:H},()=>Array(W).fill(0));
+[[19,[1,2,2,4,4,4,0,6,6,3]],[18,[1,2,2,4,5,5,0,6,3,3]],[17,[1,7,7,5,5,0,0,0,3,0]],[16,[1,0,7,7,0,0,0,0,0,0]]].forEach(([y,r])=>board[y]=r);
+piece={m:SHAPES[0].map(r=>r.map(v=>v?2:0)),x:3,y:9};nextP=rnd();drawNext();score=lines=0;level=1;
+new ResizeObserver(fit).observe(scr);fit();
+requestAnimationFrame(t=>{last=t;requestAnimationFrame(loop)});
+}
+</script>
